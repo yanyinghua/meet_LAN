@@ -1,0 +1,101 @@
+services:
+  # ========== Redis ==========
+  redis:
+    image: redis:7-alpine
+    container_name: conf-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - conf-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+
+  # ========== PostgreSQL ==========
+  postgres:
+    image: postgres:16-alpine
+    container_name: conf-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: conf
+      POSTGRES_PASSWORD: conf_pass_2024
+      POSTGRES_DB: conf_db
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - conf-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U conf"]
+      interval: 5s
+      retries: 5
+
+  # ========== LiveKit 媒体服务器 (audio-only) ==========
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: conf-livekit
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    ports:
+      - "7880:7880"   # WebRTC UDP
+      - "7881:7881"   # TCP fallback
+      - "7882:7882"   # HTTP API
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    networks:
+      - conf-net
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  # ========== Go 后端服务 ==========
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: conf-server
+    restart: unless-stopped
+    ports:
+      - "9900:9900"
+    environment:
+      - LIVEKIT_HOST=http://livekit:7880
+      - LIVEKIT_API_KEY=devkey
+      - LIVEKIT_API_SECRET=secretsecretsecretsecret1234
+      - REDIS_ADDR=redis:6379
+      - PG_DSN=postgres://conf:conf_pass_2024@postgres:5432/conf_db?sslmode=disable
+      - SERVER_PORT=9900
+      - JWT_SECRET=conf-jwt-secret-change-in-production
+    networks:
+      - conf-net
+    depends_on:
+      livekit:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  # ========== Web 前端 (Nginx) ==========
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: conf-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+      - "8443:443"
+    networks:
+      - conf-net
+    depends_on:
+      - server
+
+volumes:
+  redis_data:
+  pg_data:
+
+networks:
+  conf-net:
+    driver: bridge

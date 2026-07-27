@@ -1,0 +1,29 @@
+# LiveKit 配置文件 - 纯语音会议模式
+port: 7880
+rtc:
+  tcp_port: 7881
+  udp_port: 7880
+  port_range_start: 50000
+  port_range_end: 60000
+  use_external_ip: false
+  # 音频专属优化
+  allow_tcp_fallback: true
+  packet_buffer_size: 100
+
+# Redis 用于房间状态管理
+redis:
+  address: redis:6379
+
+# 关闭视频相关功能以节省资源
+turn:
+  enabled: false
+
+keys:
+  devkey: secretsecretsecretsecret1234
+
+logging:
+  level: info
+
+# 房间默认配置 (audio-only)
+room:
+  empty_timeout: 300   # 5分钟没人自动关闭房间
