@@ -3,7 +3,10 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  static String baseUrl = 'http://124.223.184.190:9900/api';
+  // 部署时修改为你的服务器地址
+  // 示例: 'https://your-domain.com/api'（通过 nginx 代理）
+  //      'http://localhost:9900/api'（直连后端调试）
+  static String baseUrl = 'https://meet.yanyinghuaerp.top/api';
 
   static Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();

@@ -62,7 +62,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
             roomName: data['room_name'] as String,
             userId: data['user_id'] as String,
             userName: data['user_name'] as String,
-            serverUrl: 'ws://${Uri.parse(ApiService.baseUrl).host}:7880',
+            serverUrl: '${Uri.parse(ApiService.baseUrl).scheme == 'https' ? 'wss' : 'ws'}://${Uri.parse(ApiService.baseUrl).host}/lk',
           ),
         ),
       ).then((_) => _fetchRooms());
