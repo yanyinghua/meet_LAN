@@ -37,13 +37,18 @@ services:
     image: livekit/livekit-server:latest
     container_name: conf-livekit
     restart: unless-stopped
-    command: --config /etc/livekit.yaml
+    command: --config /etc/livekit.yaml --node-ip=192.168.110.198
     ports:
       - "7880:7880"   # WebRTC UDP
       - "7881:7881"   # TCP fallback
       - "7882:7882"   # HTTP API
+      - "3478:3478/udp"   # TURN/STUN signaling UDP
+      - "50000-50100:50000-50100/udp"   # WebRTC media UDP port range
+      - "50101-50200:50101-50200/udp"   # TURN relay UDP port range
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
+    dns:
+      - 127.0.0.11   # 使用 Docker 内部 DNS
     networks:
       - conf-net
     depends_on:
@@ -64,7 +69,7 @@ services:
     environment:
       - LIVEKIT_HOST=http://livekit:7880
       - LIVEKIT_API_KEY=devkey
-      - LIVEKIT_API_SECRET=secretsecretsecretsecret1234
+      - LIVEKIT_API_SECRET=secretsecretsecretsecret12345678
       - REDIS_ADDR=redis:6379
       - PG_DSN=postgres://conf:conf_pass_2024@postgres:5432/conf_db?sslmode=disable
       - SERVER_PORT=9900
@@ -86,6 +91,7 @@ services:
     restart: unless-stopped
     ports:
       - "8080:80"
+      - "8443:443"
     networks:
       - conf-net
     depends_on:

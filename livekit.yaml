@@ -2,24 +2,33 @@
 port: 7880
 rtc:
   tcp_port: 7881
-  udp_port: 7880
   port_range_start: 50000
-  port_range_end: 60000
+  port_range_end: 50100
   use_external_ip: false
+  node_ip: 192.168.110.198
   # 音频专属优化
   allow_tcp_fallback: true
   packet_buffer_size: 100
+  # STUN 服务器 - WebRTC NAT穿透所必需
+  stun_servers:
+    - stun:stun.l.google.com:19302
+    - stun:stun1.l.google.com:19302
 
 # Redis 用于房间状态管理
 redis:
   address: redis:6379
 
-# 关闭视频相关功能以节省资源
+# TURN 中继 - 当直连(P2P)失败时的兜底方案
 turn:
-  enabled: false
+  enabled: true
+  domain: 192.168.110.198
+  udp_port: 3478
+  external_tls: false
+  relay_range_start: 50101
+  relay_range_end: 50200
 
 keys:
-  devkey: secretsecretsecretsecret1234
+  devkey: secretsecretsecretsecret12345678
 
 logging:
   level: info

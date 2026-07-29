@@ -199,6 +199,9 @@ export default function MeetingRoom({ meetingInfo, user, onLeave }: Props) {
       try {
         const url = getLiveKitURL();
         console.log("[MeetingRoom] 连接到:", url);
+        if (!meetingInfo.token) {
+          throw new Error("入会凭证为空，请重新加入会议");
+        }
         await room.connect(url, meetingInfo.token);
         await room.localParticipant.setMicrophoneEnabled(true);
         globalConnecting = false;
@@ -336,13 +339,20 @@ export default function MeetingRoom({ meetingInfo, user, onLeave }: Props) {
   );
 }
 
-/** 获取 LiveKit WebSocket URL — 统一走 nginx /lk 代理 */
+/** 获取 LiveKit WebSocket URL */
 function getLiveKitURL(): string {
-  const host = window.location.host;
-  if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) {
+  const host = window.location.hostname;
+  const isLocal = host === "localhost" || host === "127.0.0.1";
+  const isSecure = window.location.protocol === "https:";
+
+  // HTTP + 本机：直连 LiveKit 7880 端口
+  if (isLocal && !isSecure) {
     return "ws://localhost:7880";
   }
-  // HTTP 和 HTTPS 都走 nginx 的 /lk 代理
-  const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${host}/lk`;
+
+  // HTTPS 或非本机代理：通过 nginx /lk 路径（nginx 已配置 SSL）
+  const proto = isSecure ? "wss" : "ws";
+  const port = window.location.port;
+  const portStr = port ? `:${port}` : "";
+  return `${proto}://${host}${portStr}/lk`;
 }

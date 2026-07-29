@@ -17,7 +17,7 @@ func Load() *Config {
 		ServerPort:    getEnv("SERVER_PORT", "9900"),
 		LiveKitHost:   getEnv("LIVEKIT_HOST", "http://localhost:7880"),
 		LiveKitAPIKey: getEnv("LIVEKIT_API_KEY", "devkey"),
-		LiveKitSecret: getEnv("LIVEKIT_API_SECRET", "secretsecretsecretsecret1234"),
+		LiveKitSecret: getEnv("LIVEKIT_API_SECRET", "secretsecretsecretsecret12345678"),
 		RedisAddr:     getEnv("REDIS_ADDR", "localhost:6379"),
 		PgDSN:         getEnv("PG_DSN", "postgres://conf:conf_pass_2024@localhost:5432/conf_db?sslmode=disable"),
 		JWTSecret:     getEnv("JWT_SECRET", "conf-jwt-secret-change-in-production"),

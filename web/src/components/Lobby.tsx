@@ -20,7 +20,9 @@ export default function Lobby({ user, onLogout, onJoinMeeting }: Props) {
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [tabActive, setTabActive] = useState<"list" | "create" | "join">("list");
   const [roomName, setRoomName] = useState("");
+  const [roomPassword, setRoomPassword] = useState("");
   const [joinCode, setJoinCode] = useState("");
+  const [joinPassword, setJoinPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [copyRoom, setCopyRoom] = useState<string | null>(null);
@@ -48,10 +50,11 @@ export default function Lobby({ user, onLogout, onJoinMeeting }: Props) {
     setLoading(true);
     setMessage("");
     try {
-      const data = await createRoom(roomName.trim());
+      const data = await createRoom(roomName.trim(), roomPassword);
       setMessage("");
       setCopyRoom(data.code);
       setRoomName("");
+      setRoomPassword("");
       fetchRooms();
     } catch (err: any) {
       setMessage(err.message);
@@ -68,14 +71,17 @@ export default function Lobby({ user, onLogout, onJoinMeeting }: Props) {
     setLoading(true);
     setMessage("");
     try {
-      const data = await joinRoom(joinCode.trim());
+      const data = await joinRoom(joinCode.trim(), joinPassword);
+      // 将后端 wsUrl 的协议替换为页面当前协议对应的 WebSocket 协议
+      const isHttps = window.location.protocol === "https:";
+      const wsUrl = data.ws_url.replace(/^ws:\/\//, isHttps ? "wss://" : "ws://");
       onJoinMeeting({
         token: data.token,
         roomId: data.room_id,
         roomName: data.room_name,
         userId: data.user_id,
         userName: data.user_name,
-        wsUrl: `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws?room_id=${data.room_id}`,
+        wsUrl,
       });
     } catch (err: any) {
       setMessage(err.message);
@@ -85,15 +91,22 @@ export default function Lobby({ user, onLogout, onJoinMeeting }: Props) {
   };
 
   const handleQuickJoin = async (room: RoomInfo) => {
+    let pw = joinPassword;
+    if (room.has_password && !pw) {
+      pw = window.prompt("此会议室需要入会钥匙，请输入：") || "";
+      if (!pw) return;
+    }
     try {
-      const data = await joinRoom(room.code);
+      const data = await joinRoom(room.code, pw);
+      const isHttps = window.location.protocol === "https:";
+      const wsUrl = data.ws_url.replace(/^ws:\/\//, isHttps ? "wss://" : "ws://");
       onJoinMeeting({
         token: data.token,
         roomId: data.room_id,
         roomName: data.room_name,
         userId: data.user_id,
         userName: data.user_name,
-        wsUrl: `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws?room_id=${data.room_id}`,
+        wsUrl,
       });
     } catch (err: any) {
       setMessage(err.message);
@@ -166,7 +179,10 @@ export default function Lobby({ user, onLogout, onJoinMeeting }: Props) {
               rooms.map((room) => (
                 <div key={room.id} className="room-card">
                   <div className="room-card-info">
-                    <div className="room-card-name">{room.name}</div>
+                    <div className="room-card-name">
+                      {room.has_password && <span title="需要入会钥匙">🔒 </span>}
+                      {room.name}
+                    </div>
                     <div className="room-card-meta">
                       <span>主持人: {room.host_name}</span>
                       <span>房间号: {room.code}</span>
@@ -194,6 +210,15 @@ export default function Lobby({ user, onLogout, onJoinMeeting }: Props) {
                 value={roomName}
                 onChange={(e) => setRoomName(e.target.value)}
                 placeholder="例如：周例会、项目评审..."
+              />
+            </div>
+            <div className="form-group">
+              <label>入会钥匙（可选）</label>
+              <input
+                type="text"
+                value={roomPassword}
+                onChange={(e) => setRoomPassword(e.target.value)}
+                placeholder="设置后需要钥匙才能加入"
               />
             </div>
             <button
@@ -224,9 +249,18 @@ export default function Lobby({ user, onLogout, onJoinMeeting }: Props) {
               <input
                 type="text"
                 value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                onChange={(e) => setJoinCode(e.target.value)}
                 placeholder="输入6位会议室编码"
                 maxLength={6}
+              />
+            </div>
+            <div className="form-group">
+              <label>入会钥匙（如有）</label>
+              <input
+                type="text"
+                value={joinPassword}
+                onChange={(e) => setJoinPassword(e.target.value)}
+                placeholder="会议室有密码时需要输入"
               />
             </div>
             <button

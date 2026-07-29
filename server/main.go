@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,13 +30,15 @@ import (
 // ============================================================
 
 type Room struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	HostID    string    `json:"host_id"`
-	HostName  string    `json:"host_name"`
-	Code      string    `json:"code"`
-	IsActive  bool      `json:"is_active"`
-	CreatedAt time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	HostID      string    `json:"host_id"`
+	HostName    string    `json:"host_name"`
+	Code        string    `json:"code"`
+	Password    string    `json:"-"`           // 密码不暴露到 JSON
+	HasPassword bool      `json:"has_password"` // 是否有密码保护
+	IsActive    bool      `json:"is_active"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type User struct {
@@ -50,11 +53,13 @@ type LoginReq struct {
 }
 
 type CreateRoomReq struct {
-	Name string `json:"name" binding:"required"`
+	Name     string `json:"name" binding:"required"`
+	Password string `json:"password"` // 可选：入会钥匙
 }
 
 type JoinRoomReq struct {
 	RoomCode string `json:"room_code" binding:"required"`
+	Password string `json:"password"` // 入会钥匙（有密码保护的房间必填）
 }
 
 type TokenResp struct {
@@ -285,6 +290,7 @@ func createTables() {
 			host_id VARCHAR(64) REFERENCES users(id),
 			host_name VARCHAR(100),
 			code VARCHAR(10) UNIQUE NOT NULL,
+			password VARCHAR(256) DEFAULT '',
 			is_active BOOLEAN DEFAULT TRUE,
 			created_at TIMESTAMP DEFAULT NOW()
 		)`,
@@ -295,6 +301,9 @@ func createTables() {
 			log.Printf("建表警告: %v", err)
 		}
 	}
+
+	// 兼容旧表：为已存在的 rooms 表添加 password 列
+	_, _ = db.Exec(`ALTER TABLE rooms ADD COLUMN IF NOT EXISTS password VARCHAR(256) DEFAULT ''`)
 }
 
 // ============================================================
@@ -387,8 +396,8 @@ func handleCreateRoom(c *gin.Context) {
 	code := generateRoomCode()
 
 	_, err := db.Exec(
-		"INSERT INTO rooms (id, name, host_id, host_name, code) VALUES ($1, $2, $3, $4, $5)",
-		roomID, req.Name, userID, userName, code,
+		"INSERT INTO rooms (id, name, host_id, host_name, code, password) VALUES ($1, $2, $3, $4, $5, $6)",
+		roomID, req.Name, userID, userName, code, req.Password,
 	)
 	if err != nil {
 		log.Printf("创建房间失败: %v", err)
@@ -407,15 +416,16 @@ func handleCreateRoom(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"room_id":   roomID,
-		"room_name": req.Name,
-		"code":      code,
+		"room_id":      roomID,
+		"room_name":    req.Name,
+		"code":         code,
+		"has_password": req.Password != "",
 	})
 }
 
 func handleListRooms(c *gin.Context) {
 	rows, err := db.Query(
-		"SELECT id, name, host_id, host_name, code, is_active, created_at FROM rooms WHERE is_active = TRUE ORDER BY created_at DESC",
+		"SELECT id, name, host_id, host_name, code, COALESCE(password, '') as password, is_active, created_at FROM rooms WHERE is_active = TRUE ORDER BY created_at DESC",
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
@@ -426,9 +436,10 @@ func handleListRooms(c *gin.Context) {
 	var rooms []Room
 	for rows.Next() {
 		var r Room
-		if err := rows.Scan(&r.ID, &r.Name, &r.HostID, &r.HostName, &r.Code, &r.IsActive, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.HostID, &r.HostName, &r.Code, &r.Password, &r.IsActive, &r.CreatedAt); err != nil {
 			continue
 		}
+		r.HasPassword = r.Password != ""
 		rooms = append(rooms, r)
 	}
 	if rooms == nil {
@@ -448,11 +459,14 @@ func handleJoinRoom(c *gin.Context) {
 		return
 	}
 
+	// 统一转小写，避免用户输入大小写不一致导致查不到
+	req.RoomCode = strings.ToLower(strings.TrimSpace(req.RoomCode))
+
 	var room Room
 	err := db.QueryRow(
-		"SELECT id, name, host_id, host_name, code, is_active, created_at FROM rooms WHERE code = $1 AND is_active = TRUE",
+		"SELECT id, name, host_id, host_name, code, COALESCE(password, '') as password, is_active, created_at FROM rooms WHERE code = $1 AND is_active = TRUE",
 		req.RoomCode,
-	).Scan(&room.ID, &room.Name, &room.HostID, &room.HostName, &room.Code, &room.IsActive, &room.CreatedAt)
+	).Scan(&room.ID, &room.Name, &room.HostID, &room.HostName, &room.Code, &room.Password, &room.IsActive, &room.CreatedAt)
 
 	if err == sql.ErrNoRows {
 		c.JSON(http.StatusNotFound, gin.H{"error": "会议室不存在或已结束"})
@@ -460,6 +474,12 @@ func handleJoinRoom(c *gin.Context) {
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	// 验证入会钥匙
+	if room.Password != "" && room.Password != req.Password {
+		c.JSON(http.StatusForbidden, gin.H{"error": "入会钥匙错误"})
 		return
 	}
 
@@ -471,13 +491,21 @@ func handleJoinRoom(c *gin.Context) {
 		return
 	}
 
+	// 生成 App JWT（用于 WebSocket 信令）
+	appToken, err := generateJWT(userID, userName)
+	if err != nil {
+		log.Printf("生成 App Token 失败: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成入会凭证失败"})
+		return
+	}
+
 	c.JSON(http.StatusOK, TokenResp{
 		Token:    lkToken,
 		RoomID:   room.ID,
 		RoomName: room.Name,
 		UserID:   userID,
 		UserName: userName,
-		WSUrl:    fmt.Sprintf("ws://%s/ws?token=%s&room_id=%s", c.Request.Host, lkToken, room.ID),
+		WSUrl:    fmt.Sprintf("ws://%s/ws?token=%s&room_id=%s", c.Request.Host, appToken, room.ID),
 	})
 }
 
@@ -525,8 +553,16 @@ func handleWebSocket(c *gin.Context) {
 		return
 	}
 
-	userID := claims["user_id"].(string)
-	userName := claims["user_name"].(string)
+	userID, ok := claims["user_id"].(string)
+	if !ok {
+		conn.Close()
+		return
+	}
+	userName, ok := claims["user_name"].(string)
+	if !ok {
+		// 如果 JWT 中缺少 user_name，尝试用 user_id 作为名称
+		userName = userID
+	}
 
 	client := &WSClient{
 		Conn:     conn,

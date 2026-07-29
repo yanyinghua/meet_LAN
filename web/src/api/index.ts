@@ -30,10 +30,10 @@ export function login(name: string, password: string) {
 }
 
 // 创建会议室
-export function createRoom(name: string) {
-  return request<{ room_id: string; room_name: string; code: string }>(
+export function createRoom(name: string, password: string = "") {
+  return request<{ room_id: string; room_name: string; code: string; has_password: boolean }>(
     "/rooms",
-    { method: "POST", body: JSON.stringify({ name }) }
+    { method: "POST", body: JSON.stringify({ name, password }) }
   );
 }
 
@@ -43,16 +43,17 @@ export function listRooms() {
 }
 
 // 加入会议室
-export function joinRoom(roomCode: string) {
+export function joinRoom(roomCode: string, password: string = "") {
   return request<{
     token: string;
     room_id: string;
     room_name: string;
     user_id: string;
     user_name: string;
+    ws_url: string;
   }>("/rooms/join", {
     method: "POST",
-    body: JSON.stringify({ room_code: roomCode }),
+    body: JSON.stringify({ room_code: roomCode, password }),
   });
 }
 
@@ -76,6 +77,7 @@ export interface RoomInfo {
   host_id: string;
   host_name: string;
   code: string;
+  has_password: boolean;
   is_active: boolean;
   created_at: string;
 }
